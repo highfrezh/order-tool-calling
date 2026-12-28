@@ -1,70 +1,61 @@
-# Order Tool-Calling Assistant
+# Order Triage Agent 
 
-A minimal demo of **LLM tool calling** using Groq's API and the `groq` Python SDK.
+A customer-support **triage agent** built on top of the Week 1 tool-calling demo.
+The agent reads a support ticket, decides which **combination** of tools to call
+across **multiple rounds**, and produces a structured triage result:
+category + tools used + draft reply.
 
-When you ask the assistant about an order, the model does not guess — it decides to
-call a Python function you defined (`lookup_order_status`), your code executes that
-function against a hardcoded fake database, and the model then writes a final answer
-grounded in the real result.
+## What changed since Week 1
 
----
+| | Week 1 | Week 2 |
+|---|---|---|
+| Tool rounds per query | 1 | Multiple (loop until the model stops calling tools) |
+| Tools available | 1 (`lookup_order_status`) | 4 (`lookup_order_status`, `classify_ticket_category`, `check_refund_eligibility`, `escalate_to_human`) |
+| Input | One hardcoded question | 15 tickets in `tickets.json` |
+| Output | One answer | Per-ticket category + tools called + draft reply |
 
-## What is a tool call?
+## Toolset
 
-Normally an LLM can only reply with text. With **tool calling**, you give the model a
-menu of Python functions it is allowed to invoke. When the model decides a tool is
-needed, it returns a structured request like:
+- **`lookup_order_status(order_id)`** — returns status, ETA, items for an order.
+- **`classify_ticket_category(text)`** — keyword-based classifier (billing / shipping / bug / other).
+- **`check_refund_eligibility(order_id)`** — rule-based refund check (delivered ≤ 30 days → eligible).
+- **`escalate_to_human(reason)`** — stretch goal; agent can escalate confusing tickets.
 
-```json
-{"name": "lookup_order_status", "arguments": {"order_id": "A123"}}
-```
+## The multi-round tool-calling loop
 
-Your code then runs the real Python function, sends the result back to the model,
-and the model writes a final answer grounded in that data.
+The agent loop keeps calling the model **until it returns a final message with no tool calls**:
 
-This is the core mechanic behind AI agents.
+1. Send the ticket to the model along with the tool schemas.
+2. If the model asks for tools, execute them, append the results to the message history, and loop.
+3. If the model returns plain text (no tool calls), parse the JSON and stop.
+4. **Safety cap**: after `MAX_TOOL_ROUNDS` (default 5) rounds, stop and log a warning.
 
----
+Every tool call is logged to the console with its arguments and result — this is the
+single most useful debugging habit for agent work.
 
-## Prerequisites
+## How to run
 
-- **Python 3.9+** installed (`python --version` to check)
-- A **free Groq API key** from https://console.groq.com
-- `pip` available
+### 1. Prerequisites
 
----
+- Python 3.9+
+- Free Groq API key from https://console.groq.com
+- `pip`
 
-## How to run (step by step)
-
-### 1. Get your API key
-
-1. Go to https://console.groq.com and sign up (free).
-2. Open **API Keys** → **Create API Key**.
-3. Copy the key (it starts with `gsk_...`).
-
-### 2. Open the project folder
+### 2. Set up
 
 ```bash
 cd order-tool-calling
+cp .env.example .env        # then paste your key into .env
+pip install -r requirements.txt
 ```
 
-If you're starting from scratch, create the folder and add the files from this repo
-into it (`.gitignore`, `main.py`, `requirements.txt`, `.env.example`, `README.md`).
-
-### 3. Create your `.env` file
-
-Copy the template and paste your key:
-
-```bash
-cp .env.example .env
-```
-
-Then edit `.env` so it looks like:
+Your `.env` should contain:
 
 ```
 GROQ_API_KEY=gsk_your_actual_key_here
 ```
 
+> ⚠️ `.env` is already listed in `.gitignore`. Never commit it.
 
 ### 4. Install dependencies
 
@@ -74,68 +65,90 @@ pip install -r requirements.txt
 
 This installs `groq` and `python-dotenv`.
 
-### 5. Run the script
+### 3. Run all tickets
 
 ```bash
 python main.py
 ```
 
-That's it. The script will:
+You'll get a per-ticket block showing the category, tools called, rounds used, and
+draft reply, followed by a summary at the end.
 
-- send three test queries to the model,
-- print the **raw API response** for each turn so you can see the `tool_calls` step,
-- execute `lookup_order_status` / `lookup_customer` when the model asks,
-- print the model's final natural-language answer.
+### 4. Run a single ticket
 
----
-
-## Expected output
-
-You should see something like this for the first query:
-
-```
-======================================================================
-USER: What's the status of order A123?
-======================================================================
-
-=== RAW RESPONSE (turn 1) ===
-ChatCompletion(... tool_calls=[ChatCompletionMessageToolCall(... function=Function(name='lookup_order_status', arguments='{"order_id":"A123"}'))])
-
->>> Model wants to call: lookup_order_status({'order_id': 'A123'})
->>> Tool result: {'order_id': 'A123', 'customer_email': 'alice@example.com', 'status': 'shipped', 'eta': '2026-12-30', 'items': ['Widget', 'Gadget']}
-
-=== RAW RESPONSE (turn 2) ===
-ChatCompletion(... content='Order A123 has been shipped and should arrive by 2026-12-30.')
-
-FINAL ANSWER:
-Order A123 has been shipped and should arrive by 2026-12-30.
+```bash
+python main.py --ticket T-002
 ```
 
-For the **unknown** order `Z999`, the tool returns `{"error": "Order not found"}` and the
-model should honestly report that it could not find the order.
+### 5. Verify the safety cap (deterministic)
 
-For the **two-part** query, the model calls `lookup_order_status` and `lookup_customer`
-and combines both results into one answer.
+```bash
+python main.py --max-rounds 1 --ticket T-001
+```
 
----
+With a cap of 1, the agent cannot finish a ticket that needs at least one tool call +
+a final answer, so the loop will hit the cap and print:
 
-## Done criteria (what success looks like)
+```
+⚠️ Safety cap (1 rounds) reached — stopping.
+```
 
-- [x] Asking about a known order ID (`A123`) returns a correct, tool-grounded answer
-- [x] Asking about an unknown order ID (`Z999`) returns an honest "not found" answer
-- [x] The API key never appears in committed code or Git history
-- [x] Printing the raw API response shows a clear tool-call step before the final answer
+This proves the cap works without relying on a confused model to loop.
 
----
+## Expected output (sample)
+
+For `T-004` ("Request a refund" for order C789):
+
+```
+TICKET T-004  |  Request a refund
+======================================================================
+    [round 1] -> classify_ticket_category({'text': '...'})
+    [round 1] <- {'category': 'billing'}
+    [round 2] -> check_refund_eligibility({'order_id': 'C789'})
+    [round 2] <- {'order_id': 'C789', 'eligible': True, 'reason': 'Delivered 7 days ago — within the 30-day refund window.'}
+
+  📊 RESULT
+     category      : billing
+     tools called  : classify_ticket_category, check_refund_eligibility
+     rounds used   : 2
+     hit cap       : False
+     draft reply   : Hi Carol, ... your order C789 is eligible for a refund ...
+```
+
+For `T-014` ("asdfghjkl" — the confusing ticket), the agent should either call
+`escalate_to_human` or return category `other` with a polite follow-up.
+
+## Done criteria
+
+- [x] Running the agent over all tickets produces a category and draft reply for each
+- [x] At least one ticket (e.g. `T-004`, `T-005`, `T-007`) calls **two different tools** before replying
+- [x] Safety cap verified with `--max-rounds 1`
+- [x] A wrong category/tool choice fixed by adjusting the prompt or tool description (see below)
+
+## The fix we made
+
+During development, ticket **T-005** ("Refund for damaged item", order F678) was initially
+classified as **shipping** because the body contained the word *"order"* and the keyword
+classifier matched shipping before billing. Fix:
+
+1. Reordered the keyword checks in `classify_ticket_category` so billing keywords
+   (`refund`, `charge`) are matched **before** shipping keywords.
+2. Tightened the system prompt: *"If the ticket mentions a refund, return, or a
+   duplicate charge AND an order ID is provided, call `check_refund_eligibility`
+   BEFORE you draft a reply."*
+
+After the tweak, T-005 returns `category: billing` and calls both
+`classify_ticket_category` and `check_refund_eligibility`.
 
 ## Project structure
 
 ```
 order-tool-calling/
 ├── .env                  ← your API key (NEVER commit)
-├── .env.example          ← safe template (committed)
+├── .env.example          ← safe template
 ├── .gitignore            ← ignores .env
-├── main.py               ← tool functions + schemas + tool-calling loop
+├── tickets.json          ← 15 fake support tickets
+├── main.py               ← tools + schemas + multi-round agent loop
 ├── requirements.txt      ← groq, python-dotenv
 └── README.md             ← this file
 ```

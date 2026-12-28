@@ -1,0 +1,107 @@
+[
+  {
+    "id": "T-001",
+    "subject": "Where is my order?",
+    "body": "Hi, I ordered a widget last week (order A123) and it still hasn't arrived. Can you tell me where it is?",
+    "customer_email": "alice@example.com",
+    "order_id": "A123"
+  },
+  {
+    "id": "T-002",
+    "subject": "Charged twice on my card",
+    "body": "I was charged twice for order B456. Please refund the duplicate charge as soon as possible.",
+    "customer_email": "bob@example.com",
+    "order_id": "B456"
+  },
+  {
+    "id": "T-003",
+    "subject": "App crashes on launch",
+    "body": "Your mobile app crashes every time I open it. It worked yesterday. I'm on Android 14.",
+    "customer_email": "carol@example.com",
+    "order_id": null
+  },
+  {
+    "id": "T-004",
+    "subject": "Request a refund",
+    "body": "I would like to return order C789 and get a full refund. The gadget doesn't work for me.",
+    "customer_email": "carol@example.com",
+    "order_id": "C789"
+  },
+  {
+    "id": "T-005",
+    "subject": "Refund for damaged item",
+    "body": "My order F678 arrived damaged. I want a refund please.",
+    "customer_email": "frank@example.com",
+    "order_id": "F678"
+  },
+  {
+    "id": "T-006",
+    "subject": "Order E345 still not here",
+    "body": "Tracking says it should be here already. Where is my delivery? Order E345.",
+    "customer_email": "erin@example.com",
+    "order_id": "E345"
+  },
+  {
+    "id": "T-007",
+    "subject": "Refund request for G901",
+    "body": "Please refund order G901, the item arrived but is not what I expected.",
+    "customer_email": "grace@example.com",
+    "order_id": "G901"
+  },
+  {
+    "id": "T-008",
+    "subject": "Cancelled order but still charged",
+    "body": "My order D012 was cancelled but I was still charged. I want a refund.",
+    "customer_email": "dave@example.com",
+    "order_id": "D012"
+  },
+  {
+    "id": "T-009",
+    "subject": "Can't log in",
+    "body": "I get an error message when I try to log in. It says 'invalid session'. Please help.",
+    "customer_email": "henry@example.com",
+    "order_id": null
+  },
+  {
+    "id": "T-010",
+    "subject": "Wrong item delivered",
+    "body": "My order A123 arrived but it contains the wrong item. Please send the correct one.",
+    "customer_email": "alice@example.com",
+    "order_id": "A123"
+  },
+  {
+    "id": "T-011",
+    "subject": "Refund order H234",
+    "body": "Please refund my order H234. I changed my mind.",
+    "customer_email": "henry@example.com",
+    "order_id": "H234"
+  },
+  {
+    "id": "T-012",
+    "subject": "Checkout bug",
+    "body": "The checkout page freezes when I click 'Pay'. It's a bug in your website.",
+    "customer_email": "bob@example.com",
+    "order_id": null
+  },
+  {
+    "id": "T-013",
+    "subject": "Need my invoice",
+    "body": "Can you send me the invoice for last month's payment? I need it for accounting.",
+    "customer_email": "alice@example.com",
+    "order_id": null
+  },
+  {
+    "id": "T-014",
+    "subject": "asdfghjkl",
+    "body": "???",
+    "customer_email": "nobody@example.com",
+    "order_id": null
+  },
+  {
+    "id": "T-015",
+    "subject": "Refund for unknown order",
+    "body": "I want a refund for order Z999 which I think I placed yesterday.",
+    "customer_email": "unknown@example.com",
+    "order_id": "Z999"
+  }
+]
