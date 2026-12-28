@@ -65,7 +65,6 @@ Then edit `.env` so it looks like:
 GROQ_API_KEY=gsk_your_actual_key_here
 ```
 
-> ⚠️ `.env` is already listed in `.gitignore`. Never commit it.
 
 ### 4. Install dependencies
 
@@ -155,9 +154,3 @@ order-tool-calling/
 | `json.JSONDecodeError` | Print `tool_call.function.arguments` to debug malformed tool arguments (rare). |
 
 ---
-
-## Security
-
-- `.env` is in `.gitignore` and is **never committed**.
-- Only `.env.example` is committed, and it contains a placeholder key.
-- Before pushing, run `git status` and confirm `.env` is **not** listed.
