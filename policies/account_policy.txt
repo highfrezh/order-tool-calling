@@ -1,0 +1,14 @@
+Account Policy (v1, effective 2026-01-01)
+
+1. Login issues
+For "invalid session" or "can't log in" errors, advise the customer to clear
+their browser cache and cookies, then try again. If the issue persists,
+escalate to a human agent.
+
+2. Password resets
+Password reset links are valid for 24 hours. Customers can request a new
+link from the login page.
+
+3. Account deletion
+Customers can request account deletion from their account settings. Deletion
+is permanent and cannot be undone.

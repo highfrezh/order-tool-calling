@@ -1,0 +1,10 @@
+Escalation Policy (v1, effective 2026-01-01)
+
+Escalate to a human agent (via escalate_to_human) when:
+- The ticket is abusive or contains no actionable content.
+- The customer asks about a policy that is not covered in our published policies.
+- A refund is requested for an order older than 60 days.
+- The customer is threatening legal action or a chargeback.
+
+When escalating, provide a short reason in the reason parameter. The ticket
+will be routed to the Tier 2 support queue.

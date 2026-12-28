@@ -1,0 +1,17 @@
+Shipping Policy (v2, effective 2026-01-01)
+
+1. Standard shipping
+Standard shipping takes 3-5 business days after dispatch. Orders are
+dispatched within 2 business days of payment.
+
+2. Tracking
+A tracking number is emailed to the customer when the order ships. Customers
+can use this number on the carrier's website.
+
+3. Late deliveries
+If an order is more than 5 business days past its estimated delivery date
+(ETA), escalate to Tier 2 support. Do not promise a specific new delivery date.
+
+4. International shipping
+International orders can take 10-15 business days. Customs delays are outside
+our control and do not qualify for refunds.

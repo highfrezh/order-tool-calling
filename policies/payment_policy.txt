@@ -1,0 +1,17 @@
+Payment Policy (v1, effective 2026-01-01)
+
+1. Accepted payment methods
+We accept major credit cards, debit cards, and PayPal. Gift cards cannot
+be used for international orders.
+
+2. Duplicate charges
+Duplicate charges are eligible for a refund once the order has been delivered.
+If the order has not shipped yet, ask the customer to wait until delivery.
+
+3. Invoices
+Invoices for past payments can be emailed to the customer on request. Ask
+the customer for the order number or payment date to locate the invoice.
+
+4. Currency
+All prices are in USD. International customers are charged in their local
+currency at the current exchange rate.

@@ -103,5 +103,19 @@
     "body": "I want a refund for order Z999 which I think I placed yesterday.",
     "customer_email": "unknown@example.com",
     "order_id": "Z999"
+  },
+  {
+    "id": "T-016",
+    "subject": "Do you offer loyalty discounts?",
+    "body": "I've been a customer for 5 years. Is there a loyalty discount policy for long-term customers?",
+    "customer_email": "longtime@example.com",
+    "order_id": null
+  },
+  {
+    "id": "T-017",
+    "subject": "Warranty for electronics?",
+    "body": "What's your warranty policy for electronics? I want to know how long the warranty lasts.",
+    "customer_email": "techbuyer@example.com",
+    "order_id": null
   }
 ]

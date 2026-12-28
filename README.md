@@ -1,37 +1,53 @@
-# Order Triage Agent 
+# Order Triage Agent with Policy Knowledge Base (Week 3)
 
-A customer-support **triage agent** built on top of the Week 1 tool-calling demo.
-The agent reads a support ticket, decides which **combination** of tools to call
-across **multiple rounds**, and produces a structured triage result:
-category + tools used + draft reply.
+A customer-support **triage agent** that combines the Week 2 tool-calling loop
+with **retrieval-augmented generation (RAG)** over a small policy knowledge base.
+The agent reads a ticket, decides which tools to call (including retrieval),
+and drafts a reply whose policy claims are traceable to real chunks from
+`policies/*.txt`.
 
-## What changed since Week 1
+## What changed since Week 2
 
-| | Week 1 | Week 2 |
+| | Week 2 | Week 3 |
 |---|---|---|
-| Tool rounds per query | 1 | Multiple (loop until the model stops calling tools) |
-| Tools available | 1 (`lookup_order_status`) | 4 (`lookup_order_status`, `classify_ticket_category`, `check_refund_eligibility`, `escalate_to_human`) |
-| Input | One hardcoded question | 15 tickets in `tickets.json` |
-| Output | One answer | Per-ticket category + tools called + draft reply |
+| Where rules come from | System prompt + hardcoded Python | `policies/*.txt`, retrieved on demand |
+| Tools | 4 | **5** (added `search_policy_docs`) |
+| Output schema | category + tools_called + draft_reply | + **policy_sources** (chunk IDs cited) |
+| Policy not covered | n/a | Agent says "cannot confirm" instead of inventing a rule |
+| Embeddings | none | local `sentence-transformers`, cached in `cache.json` |
 
-## Toolset
+## The policy knowledge base
 
-- **`lookup_order_status(order_id)`** — returns status, ETA, items for an order.
-- **`classify_ticket_category(text)`** — keyword-based classifier (billing / shipping / bug / other).
-- **`check_refund_eligibility(order_id)`** — rule-based refund check (delivered ≤ 30 days → eligible).
-- **`escalate_to_human(reason)`** — stretch goal; agent can escalate confusing tickets.
+`policies/` contains 5 short `.txt` files:
 
-## The multi-round tool-calling loop
+- `refund_policy.txt` — 30-day window, exceptions for damaged/wrong items, non-refundables
+- `shipping_policy.txt` — dispatch times, tracking, late-delivery escalation
+- `escalation_policy.txt` — when to escalate to a human
+- `account_policy.txt` — login issues, password resets, account deletion
+- `payment_policy.txt` — payment methods, duplicate charges, invoices
 
-The agent loop keeps calling the model **until it returns a final message with no tool calls**:
+Each document is split into **chunks of ≤ 150 words** by `chunk_text()`. Every chunk
+is embedded once with `sentence-transformers` (`all-MiniLM-L6-v2`) and the vector is
+stored in `cache.json`, keyed by a **sha256 hash of the chunk text**. On the next run,
+unchanged chunks are loaded from the cache and never re-embedded.
 
-1. Send the ticket to the model along with the tool schemas.
-2. If the model asks for tools, execute them, append the results to the message history, and loop.
-3. If the model returns plain text (no tool calls), parse the JSON and stop.
-4. **Safety cap**: after `MAX_TOOL_ROUNDS` (default 5) rounds, stop and log a warning.
+## How retrieval fits into the tool-calling loop
 
-Every tool call is logged to the console with its arguments and result — this is the
-single most useful debugging habit for agent work.
+`search_policy_docs(query, top_k=3)` is exposed to the model as a tool, just like
+`lookup_order_status` or `check_refund_eligibility`. The system prompt tells the
+model to call it **before** drafting any reply that mentions a refund, a deadline,
+a shipping timeframe, or any policy rule. The model decides when to call it; it is
+not a fixed pre-step.
+
+Retrieval flow:
+
+1. Model asks `search_policy_docs("refund eligibility damaged item")`
+2. Your code embeds the query locally (no API call), computes cosine similarity
+   against all cached chunk vectors, returns top-3 chunks with source IDs + scores
+3. If the top score is **< 0.4**, the tool response includes a `note` warning that
+   relevance is low — the model is instructed to say "cannot confirm" instead of
+   inventing a rule
+4. The model cites the chunks it used in its final JSON's `policy_sources`
 
 ## How to run
 
@@ -41,117 +57,132 @@ single most useful debugging habit for agent work.
 - Free Groq API key from https://console.groq.com
 - `pip`
 
-### 2. Set up
+### 2. Setup
 
 ```bash
 cd order-tool-calling
-cp .env.example .env        # then paste your key into .env
+cp .env.example .env         # paste your key into .env
 pip install -r requirements.txt
 ```
 
-Your `.env` should contain:
+First `pip install` will download torch + the embedding model (~500 MB). After that,
+embeddings run locally for free.
 
-```
-GROQ_API_KEY=gsk_your_actual_key_here
-```
-
-> ⚠️ `.env` is already listed in `.gitignore`. Never commit it.
-
-### 4. Install dependencies
-
-```bash
-pip install -r requirements.txt
-```
-
-This installs `groq` and `python-dotenv`.
-
-### 3. Run all tickets
+### 3. First run (builds cache)
 
 ```bash
 python main.py
 ```
 
-You'll get a per-ticket block showing the category, tools called, rounds used, and
-draft reply, followed by a summary at the end.
+You should see:
 
-### 4. Run a single ticket
-
-```bash
-python main.py --ticket T-002
+```
+📦 Cache: loaded 0 entries from cache.json
+   + embedded refund_policy.txt::chunk_0 (130 words)
+   + embedded refund_policy.txt::chunk_1 (95 words)
+   ...
+📦 Cache: 0 reused, 7 newly embedded, 7 total
 ```
 
-### 5. Verify the safety cap (deterministic)
+Then per-ticket output, then a summary.
+
+### 4. Second run (uses cache — this is the "cache is used" criterion)
+
+```bash
+python main.py
+```
+
+You should see:
+
+```
+📦 Cache: loaded 7 entries from cache.json
+📦 Cache: 7 reused, 0 newly embedded, 7 total
+```
+
+**No chunks re-embedded.** Screenshot this.
+
+### 5. Run a single ticket
+
+```bash
+python main.py --ticket T-005
+```
+
+### 6. Force rebuild the cache (only if you edited policy files)
+
+```bash
+python main.py --rebuild-cache
+```
+
+### 7. Verify the safety cap
 
 ```bash
 python main.py --max-rounds 1 --ticket T-001
 ```
 
-With a cap of 1, the agent cannot finish a ticket that needs at least one tool call +
-a final answer, so the loop will hit the cap and print:
+## Done criteria — how to verify each
 
-```
-⚠️ Safety cap (1 rounds) reached — stopping.
-```
+| Criterion | Command / check |
+|---|---|
+| Refund reply cites a real rule from `refund_policy.txt` | Run `python main.py --ticket T-004` → `policy_sources` includes `refund_policy.txt::chunk_0` and the reply quotes the 30-day rule |
+| Unknown policy → honest "cannot confirm" | Run `python main.py --ticket T-016` → agent calls `search_policy_docs`, sees low relevance, replies "cannot confirm" (no invented rule) |
+| Cache is used (no re-embedding) | Run `python main.py` twice → second run prints `0 newly embedded` |
+| ≥ 3 tickets call retrieval before replying | Run full set → summary shows `Tickets that called search_policy_docs: ≥3` |
 
-This proves the cap works without relying on a confused model to loop.
-
-## Expected output (sample)
-
-For `T-004` ("Request a refund" for order C789):
+## Expected output — refund ticket (T-004)
 
 ```
 TICKET T-004  |  Request a refund
 ======================================================================
     [round 1] -> classify_ticket_category({'text': '...'})
     [round 1] <- {'category': 'billing'}
-    [round 2] -> check_refund_eligibility({'order_id': 'C789'})
-    [round 2] <- {'order_id': 'C789', 'eligible': True, 'reason': 'Delivered 7 days ago — within the 30-day refund window.'}
+    [round 2] -> search_policy_docs({'query': 'refund eligibility delivered items'})
+    [round 2] <- refund_policy.txt::chunk_0(0.71), refund_policy.txt::chunk_1(0.42), payment_policy.txt::chunk_0(0.31)
+    [round 3] -> check_refund_eligibility({'order_id': 'C789'})
+    [round 3] <- {'order_id': 'C789', 'eligible': True, 'reason': 'Delivered 7 days ago — within the 30-day refund window.'}
 
   📊 RESULT
-     category      : billing
-     tools called  : classify_ticket_category, check_refund_eligibility
-     rounds used   : 2
-     hit cap       : False
-     draft reply   : Hi Carol, ... your order C789 is eligible for a refund ...
+     category        : billing
+     tools called    : classify_ticket_category, search_policy_docs, check_refund_eligibility
+     chunks retrieved: refund_policy.txt::chunk_0, refund_policy.txt::chunk_1, payment_policy.txt::chunk_0
+     policy sources  : refund_policy.txt::chunk_0
+     draft reply     : Hi Carol, your order C789 was delivered 7 days ago and is
+                       eligible for a full refund under our Refund Policy (delivered
+                       items may be refunded within 30 days of delivery). ...
 ```
 
-For `T-014` ("asdfghjkl" — the confusing ticket), the agent should either call
-`escalate_to_human` or return category `other` with a polite follow-up.
+## Expected output — unknown policy ticket (T-016)
 
-## Done criteria
+```
+TICKET T-016  |  Do you offer loyalty discounts?
+======================================================================
+    [round 1] -> classify_ticket_category({'text': '...'})
+    [round 1] <- {'category': 'other'}
+    [round 2] -> search_policy_docs({'query': 'loyalty discount long-term customers'})
+    [round 2] <- payment_policy.txt::chunk_0(0.24), account_policy.txt::chunk_0(0.22), ... | NOTE: Top match has similarity 0.24 (LOW)...
 
-- [x] Running the agent over all tickets produces a category and draft reply for each
-- [x] At least one ticket (e.g. `T-004`, `T-005`, `T-007`) calls **two different tools** before replying
-- [x] Safety cap verified with `--max-rounds 1`
-- [x] A wrong category/tool choice fixed by adjusting the prompt or tool description (see below)
-
-## The fix we made
-
-During development, ticket **T-005** ("Refund for damaged item", order F678) was initially
-classified as **shipping** because the body contained the word *"order"* and the keyword
-classifier matched shipping before billing. Fix:
-
-1. Reordered the keyword checks in `classify_ticket_category` so billing keywords
-   (`refund`, `charge`) are matched **before** shipping keywords.
-2. Tightened the system prompt: *"If the ticket mentions a refund, return, or a
-   duplicate charge AND an order ID is provided, call `check_refund_eligibility`
-   BEFORE you draft a reply."*
-
-After the tweak, T-005 returns `category: billing` and calls both
-`classify_ticket_category` and `check_refund_eligibility`.
+  📊 RESULT
+     category        : other
+     tools called    : classify_ticket_category, search_policy_docs, escalate_to_human
+     policy sources  : (none)
+     draft reply     : I'm sorry, I can't confirm whether we offer a loyalty discount —
+                       that policy isn't in our published policy documents. I've
+                       escalated this to a human agent who can help.
+```
 
 ## Project structure
 
 ```
 order-tool-calling/
-├── .env                  ← your API key (NEVER commit)
-├── .env.example          ← safe template
-├── .gitignore            ← ignores .env
-├── tickets.json          ← 15 fake support tickets
-├── main.py               ← tools + schemas + multi-round agent loop
-├── requirements.txt      ← groq, python-dotenv
-└── README.md             ← this file
+├── policies/                    ← 5 policy .txt files
+├── cache.json                   ← generated (gitignored), rebuilt on first run
+├── tickets.json                 ← 17 tickets (T-001..T-017)
+├── main.py                      ← tools + retrieval + agent loop
+├── requirements.txt             ← groq, python-dotenv, sentence-transformers
+├── .env                         ← your API key (NEVER commit)
+├── .env.example                 ← safe template
+└── README.md                    ← this file
 ```
+
 
 ## Internship
 
