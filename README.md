@@ -139,18 +139,3 @@ order-tool-calling/
 ├── requirements.txt      ← groq, python-dotenv
 └── README.md             ← this file
 ```
-
----
-
-## Troubleshooting
-
-| Problem | Fix |
-|---|---|
-| `AuthenticationError` | Your `.env` key is missing, wrong, or has extra spaces. Recheck `GROQ_API_KEY=gsk_...` (no quotes, no spaces around `=`). |
-| `ModuleNotFoundError: groq` | Run `pip install -r requirements.txt` again. |
-| Model doesn't call the tool | Make the tool description more specific; keep `tool_choice="auto"`; confirm the model name in `MODEL` supports tools. |
-| `NameError: GROQ_API_KEY` | You didn't call `load_dotenv()`, or `.env` isn't in the same folder as `main.py`. |
-| Model guesses instead of calling the tool | The system prompt already says "Never guess order statuses — always call the tool." Keep it. |
-| `json.JSONDecodeError` | Print `tool_call.function.arguments` to debug malformed tool arguments (rare). |
-
----
