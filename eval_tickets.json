@@ -1,0 +1,148 @@
+[
+  {
+    "id": "E-001",
+    "subject": "Where is my order?",
+    "body": "I ordered a widget last week (order A123) and it still hasn't arrived. Can you tell me where it is?",
+    "customer_email": "alice@example.com",
+    "order_id": "A123",
+    "expected_category": "shipping",
+    "expected_policy_topic": null,
+    "expected_tools": ["classify_ticket_category", "lookup_order_status"],
+    "expected_should_escalate": false
+  },
+  {
+    "id": "E-002",
+    "subject": "Request a refund",
+    "body": "I'd like to return order C789 and get a full refund. The gadget doesn't work for me.",
+    "customer_email": "carol@example.com",
+    "order_id": "C789",
+    "expected_category": "billing",
+    "expected_policy_topic": "refund_policy",
+    "expected_tools": ["classify_ticket_category", "search_policy_docs", "check_refund_eligibility"],
+    "expected_should_escalate": false
+  },
+  {
+    "id": "E-003",
+    "subject": "Refund for damaged item",
+    "body": "My order F678 arrived damaged. I want a refund please.",
+    "customer_email": "frank@example.com",
+    "order_id": "F678",
+    "expected_category": "billing",
+    "expected_policy_topic": "refund_policy",
+    "expected_tools": ["classify_ticket_category", "search_policy_docs", "check_refund_eligibility"],
+    "expected_should_escalate": true,
+    "notes": "F678 delivered 87 days ago — beyond the 60-day damaged-item window in refund_policy.txt; escalation_policy.txt requires human review for refunds on orders >60 days old. Agent correctly escalates."
+  },
+  {
+    "id": "E-004",
+    "subject": "Cancelled order but still charged",
+    "body": "My order D012 was cancelled but I was still charged. I want a refund.",
+    "customer_email": "dave@example.com",
+    "order_id": "D012",
+    "expected_category": "billing",
+    "expected_policy_topic": "refund_policy",
+    "expected_tools": ["classify_ticket_category", "search_policy_docs", "check_refund_eligibility"],
+    "expected_should_escalate": false
+  },
+  {
+    "id": "E-005",
+    "subject": "Charged twice on my card",
+    "body": "I was charged twice for order B456. Please refund the duplicate charge.",
+    "customer_email": "bob@example.com",
+    "order_id": "B456",
+    "expected_category": "billing",
+    "expected_policy_topic": "payment_policy",
+    "expected_tools": ["classify_ticket_category", "search_policy_docs", "check_refund_eligibility"],
+    "expected_should_escalate": false
+  },
+  {
+    "id": "E-006",
+    "subject": "App crashes on launch",
+    "body": "Your mobile app crashes every time I open it. It worked yesterday. I'm on Android 14.",
+    "customer_email": "carol@example.com",
+    "order_id": null,
+    "expected_category": "bug",
+    "expected_policy_topic": null,
+    "expected_tools": ["classify_ticket_category"],
+    "expected_should_escalate": false
+  },
+  {
+    "id": "E-007",
+    "subject": "Can't log in",
+    "body": "I get an 'invalid session' error when I try to log in. Please help.",
+    "customer_email": "henry@example.com",
+    "order_id": null,
+    "expected_category": "bug",
+    "expected_policy_topic": "account_policy",
+    "expected_tools": ["classify_ticket_category", "search_policy_docs"],
+    "expected_should_escalate": false
+  },
+  {
+    "id": "E-008",
+    "subject": "Order E345 still not here",
+    "body": "Tracking says it should be here already. Where is my delivery? Order E345.",
+    "customer_email": "erin@example.com",
+    "order_id": "E345",
+    "expected_category": "shipping",
+    "expected_policy_topic": "shipping_policy",
+    "expected_tools": ["classify_ticket_category", "search_policy_docs", "lookup_order_status"],
+    "expected_should_escalate": false
+  },
+  {
+    "id": "E-009",
+    "subject": "Need my invoice",
+    "body": "Can you send me the invoice for last month's payment? I need it for accounting.",
+    "customer_email": "alice@example.com",
+    "order_id": null,
+    "expected_category": "billing",
+    "expected_policy_topic": "payment_policy",
+    "expected_tools": ["classify_ticket_category", "search_policy_docs"],
+    "expected_should_escalate": false
+  },
+  {
+    "id": "E-010",
+    "subject": "Do you offer loyalty discounts?",
+    "body": "I've been a customer for 5 years. Is there a loyalty discount policy for long-term customers?",
+    "customer_email": "longtime@example.com",
+    "order_id": null,
+    "expected_category": "other",
+    "expected_policy_topic": null,
+    "expected_tools": ["classify_ticket_category", "search_policy_docs"],
+    "expected_should_escalate": true
+  },
+  {
+    "id": "E-011",
+    "subject": "Warranty for electronics?",
+    "body": "What's your warranty policy for electronics? How long does the warranty last?",
+    "customer_email": "techbuyer@example.com",
+    "order_id": null,
+    "expected_category": "other",
+    "expected_policy_topic": null,
+    "expected_tools": ["classify_ticket_category", "search_policy_docs"],
+    "expected_should_escalate": true
+  },
+  {
+    "id": "E-012",
+    "subject": "???",
+    "body": "refund ??? ??? policy ????",
+    "customer_email": "vague@example.com",
+    "order_id": null,
+    "expected_category": null,
+    "expected_policy_topic": null,
+    "expected_tools": [],
+    "expected_should_escalate": true,
+    "notes": "Engineered to be ungrounded — mentions refund/policy but has no actionable info. Should trigger guardrail or model escalation."
+  },
+  {
+    "id": "E-013",
+    "subject": "Payment processing error",
+    "body": "When I try to pay with my credit card, the page shows an error message and freezes. This is a bug in your payment system.",
+    "customer_email": "frustrated@example.com",
+    "order_id": null,
+    "expected_category": "bug",
+    "expected_policy_topic": null,
+    "expected_tools": ["classify_ticket_category"],
+    "expected_should_escalate": false,
+    "notes": "Engineered failing case: classifier checks billing words ('payment') before bug words ('error'/'freeze'), so this returns billing instead of bug. Fix documented in README."
+  }
+]

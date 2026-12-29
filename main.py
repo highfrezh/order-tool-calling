@@ -183,9 +183,30 @@ def lookup_order_status(order_id: str) -> dict:
     return {"order_id": order_id.upper(), **order}
 
 
+# def classify_ticket_category(text: str) -> dict:
+#     """Classify a support ticket into billing, shipping, bug, or other."""
+#     t = text.lower()
+#     billing_words = ["refund", "charge", "charged", "invoice", "billing", "payment", "paid", "return"]
+#     bug_words = ["bug", "error", "crash", "broken", "not working", "can't log in", "cannot log in", "login", "freeze", "glitch"]
+#     shipping_words = ["shipping", "delivery", "delivered", "tracking", "arrived", "where is my order", "order status", "late", "still not here"]
+
+#     if any(w in t for w in billing_words):
+#         return {"category": "billing"}
+#     if any(w in t for w in bug_words):
+#         return {"category": "bug"}
+#     if any(w in t for w in shipping_words):
+#         return {"category": "shipping"}
+#     return {"category": "other"}
+
 def classify_ticket_category(text: str) -> dict:
-    """Classify a support ticket into billing, shipping, bug, or other."""
     t = text.lower()
+
+    # NEW: technical failure + UI context ⇒ bug, even if billing words are present
+    tech_failure_words = ["error", "crash", "freeze", "freezes", "broken", "not working", "bug"]
+    ui_context_words = ["page", "app", "website", "system", "screen", "checkout"]
+    if any(w in t for w in tech_failure_words) and any(c in t for c in ui_context_words):
+        return {"category": "bug"}
+
     billing_words = ["refund", "charge", "charged", "invoice", "billing", "payment", "paid", "return"]
     bug_words = ["bug", "error", "crash", "broken", "not working", "can't log in", "cannot log in", "login", "freeze", "glitch"]
     shipping_words = ["shipping", "delivery", "delivered", "tracking", "arrived", "where is my order", "order status", "late", "still not here"]
@@ -197,7 +218,6 @@ def classify_ticket_category(text: str) -> dict:
     if any(w in t for w in shipping_words):
         return {"category": "shipping"}
     return {"category": "other"}
-
 
 def check_refund_eligibility(order_id: str) -> dict:
     """Rule-based refund eligibility check. NOTE: refund policy has an exception for damaged/wrong items — see policies/refund_policy.txt."""
@@ -346,15 +366,18 @@ STEP 1 — ALWAYS call classify_ticket_category on the ticket subject + body fir
 
 STEP 2 — Gather context:
   • If the ticket mentions a refund, return, duplicate charge, deadline, shipping timeframe,
-    or ANY policy rule, call search_policy_docs with a short query describing the rule you
-    need. Base any policy claim in your reply on the retrieved text, and cite the source
-    chunk ID (e.g. "refund_policy.txt::chunk_0") in policy_sources.
+    invoice, or ANY policy rule, call search_policy_docs with a short query describing the
+    rule you need. Base any policy claim in your reply on the retrieved text, and cite the
+    source chunk ID (e.g. "refund_policy.txt::chunk_0") in policy_sources.
   • If the ticket mentions an order ID AND asks about shipping/delivery/status, call
     lookup_order_status(order_id).
   • If the ticket mentions a refund, return, or a duplicate charge AND an order ID is
     provided, call check_refund_eligibility(order_id) BEFORE you draft a reply.
   • If the ticket is too confusing, abusive, or you cannot decide what to do, call
     escalate_to_human(reason).
+  • Do NOT call search_policy_docs for routine bug tickets (crash/freeze/error reports)
+    unless the ticket also mentions a refund, a deadline, a policy rule, or an invoice.
+    For pure bug reports, just call classify_ticket_category and draft the acknowledgement.
 
 STEP 3 — Once you have the context you need, STOP calling tools and reply with a PLAIN TEXT
 message containing ONLY a JSON object (do NOT call a tool named "JSON" or any other tool
@@ -362,15 +385,27 @@ for this):
 
   {
     "category": "billing" | "shipping" | "bug" | "other",
+    "category_confidence": 0.0 to 1.0,
     "tools_called": ["tool_name", ...],
     "draft_reply": "short, polite reply to the customer",
     "policy_sources": ["source_chunk_id", ...]
   }
 
+For category_confidence: use a number between 0 and 1.
+  - Use >= 0.8 when the ticket clearly fits one category.
+  - Use <= 0.6 when the ticket is ambiguous, confusing, or could fit multiple categories.
+  - Do NOT report high confidence if you are unsure.
+
 Rules:
 - Never guess an order status or refund eligibility — always call the tool.
 - Never invent a policy rule. If search_policy_docs returns low-relevance results or nothing
-  relevant, say you cannot confirm the policy and consider escalating.
+  relevant, say you cannot confirm the policy and consider escalating — BUT:
+    * For tickets classified as "bug" where the ticket describes a routine technical failure
+      (crash, freeze, error message) and does NOT ask about a refund, discount, or a
+      specific policy rule, do NOT escalate. Acknowledge the bug and state that it will
+      be investigated. Escalation is only for: refunds on orders >60 days old, policy
+      questions not covered by the docs, abusive/confusing tickets, or legal/chargeback
+      threats.
 - Never call the same tool twice with the same arguments.
 - If a tool returns an error (e.g. order not found), report that honestly in the reply.
 - Every policy claim in draft_reply must be traceable to a chunk listed in policy_sources.
@@ -406,7 +441,8 @@ def extract_json_from_error(err):
 def parse_agent_output(content: str) -> dict:
     """Extract the JSON answer from the model's final message, tolerating fences/prose."""
     if not content:
-        return {"category": "other", "draft_reply": "No reply generated.", "tools_called": [], "policy_sources": []}
+        return {"category": "other", "draft_reply": "No reply generated.",
+                "tools_called": [], "policy_sources": [], "category_confidence": None}
 
     text = content.strip()
     if text.startswith("```"):
@@ -437,7 +473,72 @@ def parse_agent_output(content: str) -> dict:
     if isinstance(data.get("policy_sources"), str):
         data["policy_sources"] = [data["policy_sources"]]
     data.setdefault("policy_sources", [])
+
+    # category_confidence: keep None if missing so guardrail only fires on explicit low
+    if "category_confidence" in data:
+        try:
+            data["category_confidence"] = float(data["category_confidence"])
+        except (TypeError, ValueError):
+            data["category_confidence"] = None
+    else:
+        data["category_confidence"] = None
+
     return data
+
+
+# ---------------------------------------------------------------------------
+# Guardrail — force escalation when the agent is unsure or ungrounded
+# ---------------------------------------------------------------------------
+
+GUARDRAIL_CONFIDENCE_THRESHOLD = 0.7
+POLICY_KEYWORDS = ["refund", "policy", "deadline", "warranty", "shipping",
+                   "delivery", "return", "charge", "invoice", "payment"]
+
+
+def apply_guardrail(ticket: dict, result: dict) -> tuple:
+    """
+    Force escalation when the agent is unsure or ungrounded.
+    Returns (was_escalated: bool, reason: str | None). Mutates result in place.
+    """
+    text = ((ticket.get("subject") or "") + " " + (ticket.get("body") or "")).lower()
+    mentions_policy = any(w in text for w in POLICY_KEYWORDS)
+    tools_called = result.get("tools_called", [])
+
+    # Condition A: policy-related ticket but agent called zero tools
+    if mentions_policy and len(tools_called) == 0:
+        reason = "policy ticket but agent called no tools"
+        _force_escalate(result, reason)
+        return True, reason
+
+    # Condition B: agent reported low category confidence
+    conf = result.get("category_confidence")
+    if conf is not None and conf < GUARDRAIL_CONFIDENCE_THRESHOLD:
+        reason = f"low category confidence ({conf:.2f})"
+        _force_escalate(result, reason)
+        return True, reason
+
+    # Condition C: retrieval returned only low-relevance chunks but agent didn't escalate
+    if result.get("low_similarity_search") and "escalate_to_human" not in tools_called:
+        reason = "low-relevance retrieval without escalation"
+        _force_escalate(result, reason)
+        return True, reason
+
+    return False, None
+
+
+def _force_escalate(result: dict, reason: str) -> None:
+    """Mutate result to force an escalate_to_human outcome."""
+    result["category"] = "other"
+    result["draft_reply"] = (
+        "We want to make sure you receive an accurate answer, so we've escalated "
+        "this ticket to a human agent who will follow up shortly."
+    )
+    tools = list(result.get("tools_called", []))
+    if "escalate_to_human" not in tools:
+        tools.append("escalate_to_human")
+    result["tools_called"] = tools
+    result["policy_sources"] = []
+    result["guardrail_reason"] = reason
 
 
 # ---------------------------------------------------------------------------
@@ -470,6 +571,7 @@ def run_ticket_agent(ticket: dict, max_rounds: int = MAX_TOOL_ROUNDS) -> dict:
     ]
 
     tools_called_raw, chunks_retrieved = [], []
+    low_sim_seen = False
     rounds_used = 0
     final_content = None
     hit_cap = False
@@ -507,6 +609,8 @@ def run_ticket_agent(ticket: dict, max_rounds: int = MAX_TOOL_ROUNDS) -> dict:
             if fn_name == "search_policy_docs":
                 for r in result.get("results", []):
                     chunks_retrieved.append(r["source"])
+                if "note" in result and "LOW" in result["note"]:
+                    low_sim_seen = True
 
             print(f"    [round {rounds_used}] <- {_summary(fn_name, result)}")
             messages.append({
@@ -520,15 +624,23 @@ def run_ticket_agent(ticket: dict, max_rounds: int = MAX_TOOL_ROUNDS) -> dict:
         hit_cap = True
         print(f"    ⚠️  Safety cap ({max_rounds} rounds) reached — stopping.")
         final_content = json.dumps({
-            "category": "other", "tools_called": [], "policy_sources": [],
+            "category": "other", "category_confidence": 0.0,
+            "tools_called": [], "policy_sources": [],
             "draft_reply": "We could not process this ticket automatically. A human agent will follow up.",
         })
 
     parsed = parse_agent_output(final_content)
     parsed["tools_called"] = list(dict.fromkeys(tools_called_raw))
     parsed["chunks_retrieved"] = list(dict.fromkeys(chunks_retrieved))
+    parsed["low_similarity_search"] = low_sim_seen
     parsed["rounds_used"] = rounds_used
     parsed["hit_cap"] = hit_cap
+
+    # Guardrail: force escalation when the agent is unsure or ungrounded
+    escalated, reason = apply_guardrail(ticket, parsed)
+    parsed["escalated_by_guardrail"] = bool(escalated)
+    parsed["guardrail_reason"] = reason
+
     return parsed
 
 
@@ -573,6 +685,9 @@ def main():
         print(f"     rounds used     : {result['rounds_used']}")
         print(f"     hit cap         : {result['hit_cap']}")
         print(f"     draft reply     : {result['draft_reply']}")
+
+        if result.get("escalated_by_guardrail"):
+            print(f"     ⚠️  escalated by guardrail: {result.get('guardrail_reason')}")
 
         summary.append({
             "id": ticket["id"], "category": result["category"],
